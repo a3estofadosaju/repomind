@@ -8,6 +8,9 @@ import {
   Trash2,
   Compass,
   GitCompare,
+  Copy,
+  Check,
+  Bot,
 } from 'lucide-react';
 import { api, formatCompactNumber } from '../lib/api';
 import type { Repository, SavedAnalysis, SemanticSearchResult } from '../types';
@@ -26,6 +29,126 @@ const EXAMPLE_INTENTS = [
   'Quais ferramentas da minha biblioteca posso combinar para desenvolver um agente de programação que escreva e execute código com segurança?',
   'Preciso dar memória de longo prazo e busca semântica para assistentes corporativos.',
 ];
+
+/** Monta um prompt pronto para outra LLM (Claude Code, Cursor, etc.) instalar e integrar as ferramentas sugeridas. */
+function buildLlmPrompt(result: SemanticSearchResult): string {
+  const tools = result.matches
+    .filter((m) => m.repo)
+    .map((m, i) => {
+      const r = m.repo!;
+      const meta = [r.language, r.license_spdx && `licença ${r.license_spdx}`].filter(Boolean).join(', ');
+      return [
+        `${i + 1}. ${r.full_name} — ${r.github_url}`,
+        meta ? `   Stack: ${meta}` : '',
+        r.description ? `   Descrição: ${r.description}` : '',
+        `   Papel no projeto: ${m.role_in_intent}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    })
+    .join('\n\n');
+
+  const lines = [
+    'Você é um engenheiro de software sênior. Quero montar uma solução combinando ferramentas open source do GitHub.',
+    '',
+    '## Objetivo',
+    result.query,
+    '',
+    result.intent_summary ? `## Contexto\n${result.intent_summary}\n` : '',
+    '## Ferramentas a usar (repositórios no GitHub)',
+    tools || '(nenhuma ferramenta encontrada)',
+    '',
+    result.combination_strategy ? `## Como elas devem trabalhar juntas\n${result.combination_strategy}\n` : '',
+    result.missing_capabilities?.length
+      ? `## Lacunas conhecidas (proponha alternativas)\n${result.missing_capabilities.map((g) => `- ${g}`).join('\n')}\n`
+      : '',
+    '## O que eu preciso que você faça',
+    '1. Leia o README e a documentação de instalação de cada repositório acima, direto no GitHub. Não invente comandos: use os que a documentação oficial indica.',
+    '2. Verifique pré-requisitos (versões de linguagem, Docker, chaves de API, banco de dados) e me diga o que falta no meu ambiente antes de instalar.',
+    '3. Instale e configure cada ferramenta, uma por vez, confirmando que cada uma funciona isoladamente.',
+    '4. Integre as ferramentas conforme a estratégia acima, criando o código de ligação, os arquivos de configuração e as variáveis de ambiente necessárias (com um .env.example, nunca segredos reais no código).',
+    '5. Crie um exemplo mínimo funcionando de ponta a ponta e um README curto explicando como rodar.',
+    '6. Antes de qualquer ação destrutiva ou que exija credenciais, pare e me pergunte.',
+    '',
+    'Comece apresentando um plano de instalação e integração em etapas e aguarde minha confirmação.',
+  ];
+
+  return lines.filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n').trim();
+}
+
+function LlmPromptBox({ result }: { result: SemanticSearchResult }) {
+  const [prompt, setPrompt] = useState(() => buildLlmPrompt(result));
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setPrompt(buildLlmPrompt(result));
+    setCopied(false);
+  }, [result]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <Bot className="w-3.5 h-3.5 text-blue-500" />
+            Prompt para uma LLM instalar e usar essas ferramentas
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Cole no Claude Code, Cursor, Codex ou outro agente. Inclui os links do GitHub de cada ferramenta. Você pode editar antes de copiar.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-lg whitespace-nowrap"
+        >
+          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? 'Copiado!' : 'Copiar prompt'}
+        </button>
+      </div>
+      <textarea
+        value={prompt}
+        onChange={(e) => setPrompt(e.target.value)}
+        rows={12}
+        spellCheck={false}
+        className="w-full px-3 py-2.5 text-xs font-mono leading-relaxed bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 resize-y"
+      />
+      {result.matches.some((m) => m.repo) && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          {result.matches
+            .filter((m) => m.repo)
+            .map((m) => (
+              <a
+                key={m.repo!.id}
+                href={m.repo!.github_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <ExternalLink className="w-3 h-3" />
+                {m.repo!.full_name}
+              </a>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function SmartSearchView({
   initialQuery,
@@ -236,6 +359,8 @@ export function SmartSearchView({
                 </p>
               </div>
             )}
+
+            {result.matches.length > 0 && <LlmPromptBox result={result} />}
 
             {result.missing_capabilities?.length > 0 && (
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-start justify-between gap-4">
