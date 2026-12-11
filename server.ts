@@ -36,6 +36,29 @@ const __dirname = path.dirname(__filename);
 initDatabase();
 
 const app = express();
+
+// Proteção da API local (sem login): bloqueia DNS rebinding e requisições de outros sites (CSRF).
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+app.use('/api', (req, res, next) => {
+  const hostHeader = String(req.headers.host || '');
+  const hostname = hostHeader.replace(/:\d+$/, '').toLowerCase();
+  const exposed = (process.env.HOST?.trim() || '127.0.0.1') !== '127.0.0.1';
+  if (!exposed && !LOOPBACK_HOSTS.has(hostname)) {
+    return res.status(403).json({ error: 'Host não permitido.' });
+  }
+  if (STATE_CHANGING.has(req.method)) {
+    const origin = req.headers.origin;
+    if (req.headers['sec-fetch-site'] === 'cross-site') {
+      return res.status(403).json({ error: 'Requisição de outro site bloqueada.' });
+    }
+    if (origin && origin !== `http://${hostHeader}` && origin !== `https://${hostHeader}`) {
+      return res.status(403).json({ error: 'Origem não permitida.' });
+    }
+  }
+  next();
+});
+
 app.use(express.json({ limit: '15mb' }));
 
 // Helper to load all hydrated repositories

@@ -59,8 +59,9 @@ const TIMEOUT_MS =Number(process.env.AI_CLI_TIMEOUT_MS || 240_000);
 const MAX_CONCURRENT = Math.max(1, Number(process.env.AI_CLI_CONCURRENCY || 2));
 
 // Pasta neutra: sem CLAUDE.md, .claude/ ou repositório git do projeto.
-const NEUTRAL_CWD = path.join(os.tmpdir(), 'repomind-llm');
-fs.mkdirSync(NEUTRAL_CWD, { recursive: true });
+// mkdtemp cria pasta nova, privada (0700) e de nome imprevisível a cada execução,
+// para que outro usuário da máquina não plante configurações lidas pelo CLI.
+const NEUTRAL_CWD = fs.mkdtempSync(path.join(os.tmpdir(), 'repomind-llm-'));
 
 // ---- fila simples para limitar processos simultâneos ----
 let running = 0;
