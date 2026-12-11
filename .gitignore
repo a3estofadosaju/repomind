@@ -1,0 +1,14 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# banco local (dados pessoais de cada usuário)
+data/
+*.db
+*.db-shm
+*.db-wal

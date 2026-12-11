@@ -1,0 +1,6 @@
+{
+  "name": "RepoMind — Biblioteca Inteligente de Repositórios GitHub",
+  "description": "Sistema pessoal de gestão, pesquisa semântica com IA, comparação técnica e arquitetura de projetos com repositórios open source do GitHub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
