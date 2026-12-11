@@ -12,3 +12,8 @@ data/
 *.db
 *.db-shm
 *.db-wal
+
+# artefatos do Playwright
+test-results/
+playwright-report/
+blob-report/
