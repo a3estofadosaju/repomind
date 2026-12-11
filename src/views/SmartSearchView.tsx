@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Search,
   Loader2,
@@ -8,9 +8,13 @@ import {
   Trash2,
   Compass,
   GitCompare,
+  Copy,
+  Check,
+  Bot,
 } from 'lucide-react';
 import { api, formatCompactNumber } from '../lib/api';
 import type { Repository, SavedAnalysis, SemanticSearchResult } from '../types';
+import { buildLlmPrompt, isGithubRepoUrl } from '../lib/llmPrompt';
 
 interface SmartSearchViewProps {
   initialQuery?: string;
@@ -26,6 +30,102 @@ const EXAMPLE_INTENTS = [
   'Quais ferramentas da minha biblioteca posso combinar para desenvolver um agente de programação que escreva e execute código com segurança?',
   'Preciso dar memória de longo prazo e busca semântica para assistentes corporativos.',
 ];
+
+function LlmPromptBox({ result }: { result: SemanticSearchResult }) {
+  const [prompt, setPrompt] = useState(() => buildLlmPrompt(result));
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setPrompt(buildLlmPrompt(result));
+    setCopyState('idle');
+  }, [result]);
+
+  useEffect(() => () => {
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+  }, []);
+
+  const copyWithFallback = async (text: string): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      }
+      document.body.removeChild(ta);
+      return ok;
+    }
+  };
+
+  const handleCopy = async () => {
+    const ok = await copyWithFallback(prompt);
+    setCopyState(ok ? 'copied' : 'failed');
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setCopyState('idle'), ok ? 2000 : 4000);
+  };
+
+  return (
+    <div data-testid="llm-prompt-box" className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <Bot className="w-3.5 h-3.5 text-blue-500" />
+            Prompt para uma LLM instalar e usar essas ferramentas
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Cole no Claude Code, Cursor, Codex ou outro agente. Inclui os links do GitHub de cada ferramenta. Você pode editar antes de copiar.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-lg whitespace-nowrap"
+        >
+          {copyState === 'copied' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          {copyState === 'copied'
+            ? 'Copiado!'
+            : copyState === 'failed'
+            ? 'Falha ao copiar — selecione e use Ctrl+C'
+            : 'Copiar prompt'}
+        </button>
+      </div>
+      <textarea
+        aria-label="Prompt para LLM"
+        value={prompt}
+        onChange={(e) => setPrompt(e.target.value)}
+        rows={12}
+        spellCheck={false}
+        className="w-full px-3 py-2.5 text-xs font-mono leading-relaxed bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 resize-y"
+      />
+      {result.matches.some((m) => m.repo && isGithubRepoUrl(m.repo.github_url)) && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          {result.matches
+            .filter((m) => m.repo && isGithubRepoUrl(m.repo.github_url))
+            .map((m) => (
+              <a
+                key={m.repo!.id}
+                href={m.repo!.github_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <ExternalLink className="w-3 h-3" />
+                {m.repo!.full_name}
+              </a>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function SmartSearchView({
   initialQuery,
@@ -236,6 +336,8 @@ export function SmartSearchView({
                 </p>
               </div>
             )}
+
+            {result.matches.length > 0 && <LlmPromptBox result={result} />}
 
             {result.missing_capabilities?.length > 0 && (
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-start justify-between gap-4">
